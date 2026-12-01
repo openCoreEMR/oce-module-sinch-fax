@@ -6,7 +6,7 @@ This document describes how to test Sinch Fax webhooks locally during developmen
 
 Sinch sends webhooks to notify of fax events:
 - **INCOMING_FAX** - When a fax is received
-- **FAX_COMPLETED** - When an outbound fax completes (success or failure), but only to a `callbackUrl` set on that fax. The module does not set one, so outbound status comes from reconciliation instead (see below). The handler stays for payloads sent by `task webhook:test:completed` and `task webhook:test:failed`.
+- **FAX_COMPLETED** - When an outbound fax completes (success or failure). Sinch sends it to the `callbackUrl` set on the fax. Its send-fax reference also mentions a fallback to a `callbackUrl` on the Fax Service, but the Service schema has no such field. The module sets no per-fax URL, and in practice no FAX_COMPLETED arrived for outbound faxes ([#103](https://github.com/openCoreEMR/oce-module-sinch-fax/issues/103)), so outbound status comes from reconciliation (see below). The handler still processes one if it arrives, and `task webhook:test:completed` and `task webhook:test:failed` exercise it.
 
 **CRITICAL (HIPAA Mode):** In HIPAA mode, fax documents are ONLY available during webhook delivery. They cannot be retrieved later via API. This makes webhook handling essential for inbound faxes.
 

@@ -133,7 +133,7 @@ task webhook:test:failed
 
 On each fax list page load, the module queries the Sinch API to detect any faxes that may have been missed due to webhook delivery failures. Missed faxes appear with an error message indicating the document was not received.
 
-The same page load refreshes outbound faxes that are still `QUEUED` or `IN_PROGRESS` from the Sinch API. This is how outbound faxes reach `COMPLETED` or `FAILURE`: Sinch sends FAX_COMPLETED only to a per-fax `callbackUrl`, which the module does not set.
+The same page load refreshes outbound faxes that are still `QUEUED` or `IN_PROGRESS` from the Sinch API. This is how outbound faxes reach `COMPLETED` or `FAILURE`. The module sets no per-fax `callbackUrl`, and in practice no FAX_COMPLETED arrived for outbound faxes ([#103](https://github.com/openCoreEMR/oce-module-sinch-fax/issues/103)).
 
 ### 5. Database Verification
 

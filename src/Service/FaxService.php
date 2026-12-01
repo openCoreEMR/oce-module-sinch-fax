@@ -350,8 +350,8 @@ class FaxService
     /**
      * Refresh pending outbound faxes from the Sinch API
      *
-     * Sinch sends FAX_COMPLETED only to a per-fax callbackUrl, which this
-     * module does not set, so outbound faxes would otherwise stay QUEUED or
+     * The module sets no per-fax callbackUrl, and no FAX_COMPLETED arrived for
+     * outbound faxes in practice (#103), so they would otherwise stay QUEUED or
      * IN_PROGRESS forever. Faxes checked least recently go first. The batch
      * stops at the first failed lookup or when its time budget runs out, so a
      * slow Sinch cannot stall the page.
