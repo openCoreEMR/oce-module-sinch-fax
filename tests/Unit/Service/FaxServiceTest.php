@@ -460,7 +460,7 @@ class FaxServiceTest extends TestCase
     private const string PENDING_OUTBOUND_SQL = <<<'SQL'
         SELECT sinch_fax_id, status FROM oce_sinch_faxes
         WHERE direction = 'OUTBOUND' AND status IN ('QUEUED', 'IN_PROGRESS')
-        ORDER BY created_at DESC
+        ORDER BY updated_at ASC, id ASC
         LIMIT ?
         SQL;
 
@@ -474,14 +474,26 @@ class FaxServiceTest extends TestCase
     }
 
     /**
-     * @return array<int, array{sql: string, binds: array<mixed>}>
+     * @return list<array{sql: string, binds: array<mixed>}>
      */
     private function statusUpdateQueries(): array
     {
         return array_values(array_filter(
             QueryUtils::getQueries(),
-            fn(array $q): bool => str_contains($q['sql'], 'UPDATE oce_sinch_faxes SET')
+            fn(array $q): bool => str_contains($q['sql'], 'status = ?,')
         ));
+    }
+
+    /**
+     * @return list<mixed> The fax ID bound to each "checked" touch, in order
+     */
+    private function checkedFaxIds(): array
+    {
+        $touches = array_filter(
+            QueryUtils::getQueries(),
+            fn(array $q): bool => str_contains($q['sql'], 'SET updated_at = NOW() WHERE')
+        );
+        return array_values(array_map(fn(array $q): mixed => $q['binds'][0], $touches));
     }
 
     public function testReconcileOutboundFaxesRecordsFailureFromSinch(): void
@@ -489,7 +501,7 @@ class FaxServiceTest extends TestCase
         $client = $this->createMock(SinchFaxClient::class);
         $client->expects($this->once())
             ->method('getFax')
-            ->with('out-fax-1')
+            ->with('out-fax-1', 5.0)
             ->willReturn([
                 'id' => 'out-fax-1',
                 'status' => 'FAILURE',
@@ -508,8 +520,9 @@ class FaxServiceTest extends TestCase
 
         $updates = $this->statusUpdateQueries();
         $this->assertCount(1, $updates);
+        $this->assertStringEndsWith('WHERE sinch_fax_id = ? AND status = ?', $updates[0]['sql']);
         $this->assertSame(
-            ['FAILURE', 2, 30, 'No answer', '2026-03-23T19:20:00Z', 'out-fax-1'],
+            ['FAILURE', 2, 30, 'No answer', '2026-03-23T19:20:00Z', 'out-fax-1', 'IN_PROGRESS'],
             $updates[0]['binds']
         );
     }
@@ -532,10 +545,45 @@ class FaxServiceTest extends TestCase
 
         $updates = $this->statusUpdateQueries();
         $this->assertCount(1, $updates);
-        $this->assertSame('COMPLETED', $updates[0]['binds'][0]);
+        $this->assertSame(
+            ['COMPLETED', 3, null, null, null, 'out-fax-2', 'QUEUED'],
+            $updates[0]['binds']
+        );
     }
 
-    public function testReconcileOutboundFaxesSkipsUnchangedStatus(): void
+    public function testReconcileOutboundFaxesSkipsWriteWhenStatusChangedMeanwhile(): void
+    {
+        $client = $this->createStub(SinchFaxClient::class);
+        $client->method('getFax')->willReturn(['id' => 'raced-fax', 'status' => 'FAILURE']);
+        QueryUtils::setAffectedRows(0);
+
+        $service = $this->serviceWithPendingOutbound(
+            [['sinch_fax_id' => 'raced-fax', 'status' => 'IN_PROGRESS']],
+            $client
+        );
+
+        $this->assertSame(0, $service->reconcileOutboundFaxes());
+        $this->assertCount(1, $this->statusUpdateQueries());
+        $infos = array_filter(SystemLogger::getLogs(), fn(array $log): bool => $log['level'] === 'info');
+        $this->assertSame([], array_values($infos));
+    }
+
+    public function testReconcileOutboundFaxesThrowsWhenRowCountUnavailable(): void
+    {
+        $client = $this->createStub(SinchFaxClient::class);
+        $client->method('getFax')->willReturn(['id' => 'out-fax-6', 'status' => 'FAILURE']);
+        QueryUtils::setAffectedRows(false);
+
+        $service = $this->serviceWithPendingOutbound(
+            [['sinch_fax_id' => 'out-fax-6', 'status' => 'IN_PROGRESS']],
+            $client
+        );
+
+        $this->expectException(\RuntimeException::class);
+        $service->reconcileOutboundFaxes();
+    }
+
+    public function testReconcileOutboundFaxesRequeuesUnchangedStatus(): void
     {
         $client = $this->createStub(SinchFaxClient::class);
         $client->method('getFax')->willReturn(['id' => 'out-fax-3', 'status' => 'IN_PROGRESS']);
@@ -547,9 +595,10 @@ class FaxServiceTest extends TestCase
 
         $this->assertSame(0, $service->reconcileOutboundFaxes());
         $this->assertSame([], $this->statusUpdateQueries());
+        $this->assertSame(['out-fax-3'], $this->checkedFaxIds());
     }
 
-    public function testReconcileOutboundFaxesSkipsResponseWithoutStatus(): void
+    public function testReconcileOutboundFaxesRequeuesResponseWithoutStatus(): void
     {
         $client = $this->createStub(SinchFaxClient::class);
         $client->method('getFax')->willReturn(['id' => 'out-fax-4']);
@@ -561,19 +610,16 @@ class FaxServiceTest extends TestCase
 
         $this->assertSame(0, $service->reconcileOutboundFaxes());
         $this->assertSame([], $this->statusUpdateQueries());
+        $this->assertSame(['out-fax-4'], $this->checkedFaxIds());
     }
 
-    public function testReconcileOutboundFaxesContinuesPastApiFailure(): void
+    public function testReconcileOutboundFaxesStopsAtFirstApiFailure(): void
     {
         $client = $this->createMock(SinchFaxClient::class);
-        $client->expects($this->exactly(2))
+        $client->expects($this->once())
             ->method('getFax')
-            ->willReturnCallback(function (string $faxId): array {
-                if ($faxId === 'gone-fax') {
-                    throw new FaxApiException('Failed to get fax');
-                }
-                return ['id' => $faxId, 'status' => 'FAILURE'];
-            });
+            ->with('gone-fax')
+            ->willThrowException(new FaxApiException('Failed to get fax'));
 
         $service = $this->serviceWithPendingOutbound(
             [
@@ -583,24 +629,27 @@ class FaxServiceTest extends TestCase
             $client
         );
 
-        $this->assertSame(1, $service->reconcileOutboundFaxes());
+        $this->assertSame(0, $service->reconcileOutboundFaxes());
 
-        $updates = $this->statusUpdateQueries();
-        $this->assertCount(1, $updates);
-        $this->assertSame('out-fax-5', $updates[0]['binds'][5]);
+        $this->assertSame([], $this->statusUpdateQueries());
+        $this->assertSame(['gone-fax'], $this->checkedFaxIds());
 
         $errors = array_filter(SystemLogger::getLogs(), fn(array $log): bool => $log['level'] === 'error');
         $this->assertCount(1, $errors);
         $this->assertSame('gone-fax', array_values($errors)[0]['context']['sinchFaxId']);
     }
 
-    public function testReconcileOutboundFaxesIgnoresRowsWithoutFaxId(): void
+    public function testReconcileOutboundFaxesIgnoresIncompleteRows(): void
     {
         $client = $this->createMock(SinchFaxClient::class);
         $client->expects($this->never())->method('getFax');
 
         $service = $this->serviceWithPendingOutbound(
-            [['sinch_fax_id' => '', 'status' => 'IN_PROGRESS'], ['status' => 'QUEUED']],
+            [
+                ['sinch_fax_id' => '', 'status' => 'IN_PROGRESS'],
+                ['status' => 'QUEUED'],
+                ['sinch_fax_id' => 'no-status-fax'],
+            ],
             $client
         );
 
@@ -636,6 +685,7 @@ class FaxServiceTest extends TestCase
 
         $updates = $this->statusUpdateQueries();
         $this->assertCount(1, $updates);
+        $this->assertStringEndsWith('WHERE sinch_fax_id = ?', $updates[0]['sql']);
         $this->assertSame(
             ['FAILURE', 1, 30, 'No answer', '2026-03-23T19:20:00Z', 'done-fax'],
             $updates[0]['binds']

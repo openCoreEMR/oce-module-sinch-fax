@@ -287,6 +287,21 @@ class SinchFaxClientTest extends TestCase
         $this->assertEquals(2, $result['numberOfPages']);
     }
 
+    public function testGetFaxPassesRequestTimeout(): void
+    {
+        $mockHandler = new MockHandler([
+            new Response(200, [], json_encode(['id' => 'fax-123', 'status' => 'IN_PROGRESS'])),
+            new Response(200, [], json_encode(['id' => 'fax-123', 'status' => 'IN_PROGRESS'])),
+        ]);
+        $client = $this->createClientWithMockHandler($mockHandler);
+
+        $client->getFax('fax-123', 5.0);
+        $this->assertSame(5.0, $mockHandler->getLastOptions()['timeout']);
+
+        $client->getFax('fax-123');
+        $this->assertArrayNotHasKey('timeout', $mockHandler->getLastOptions());
+    }
+
     public function testGetFaxThrowsOnNotFound(): void
     {
         $mockHandler = new MockHandler([

@@ -18,7 +18,7 @@ If webhooks fail to deliver (network issues, server downtime, etc.), the module 
 - Any faxes not already in the local database are created with an error message
 - These "reconciled" faxes appear with: *"Fax acknowledged, but document was not received by OpenEMR. Contact sender to re-send."*
 - The last sync time is tracked to avoid re-processing
-- It also looks up the newest 10 outbound faxes still `QUEUED` or `IN_PROGRESS` and records their current Sinch status, error code, and error message, so a sent fax moves to `COMPLETED` or `FAILURE`
+- It also looks up to 10 outbound faxes still `QUEUED` or `IN_PROGRESS`, least recently checked first, and records their current Sinch status, error code, and error message, so a sent fax moves to `COMPLETED` or `FAILURE`. Each lookup times out after 5 seconds, and the first failed lookup ends that page load's batch
 
 **Note:** In HIPAA mode, reconciled faxes cannot retrieve the document content—only metadata is available. The sender must re-send the fax.
 
