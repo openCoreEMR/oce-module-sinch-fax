@@ -18,7 +18,7 @@ namespace OpenEMR\Common\Logging;
 class SystemLogger
 {
     /**
-     * @var array<int, array{level: string, message: string}>
+     * @var array<int, array{level: string, message: string, context: array<string, mixed>}>
      */
     private static array $logs = [];
 
@@ -26,28 +26,32 @@ class SystemLogger
     {
     }
 
-    public function debug(string $message): void
+    /** @param array<string, mixed> $context */
+    public function debug(string $message, array $context = []): void
     {
-        self::$logs[] = ['level' => 'debug', 'message' => $message];
+        self::$logs[] = ['level' => 'debug', 'message' => $message, 'context' => $context];
     }
 
-    public function info(string $message): void
+    /** @param array<string, mixed> $context */
+    public function info(string $message, array $context = []): void
     {
-        self::$logs[] = ['level' => 'info', 'message' => $message];
+        self::$logs[] = ['level' => 'info', 'message' => $message, 'context' => $context];
     }
 
-    public function warning(string $message): void
+    /** @param array<string, mixed> $context */
+    public function warning(string $message, array $context = []): void
     {
-        self::$logs[] = ['level' => 'warning', 'message' => $message];
+        self::$logs[] = ['level' => 'warning', 'message' => $message, 'context' => $context];
     }
 
-    public function error(string $message): void
+    /** @param array<string, mixed> $context */
+    public function error(string $message, array $context = []): void
     {
-        self::$logs[] = ['level' => 'error', 'message' => $message];
+        self::$logs[] = ['level' => 'error', 'message' => $message, 'context' => $context];
     }
 
     /**
-     * @return array<int, array{level: string, message: string}>
+     * @return array<int, array{level: string, message: string, context: array<string, mixed>}>
      */
     public static function getLogs(): array
     {

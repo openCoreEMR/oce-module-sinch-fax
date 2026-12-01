@@ -20,6 +20,7 @@ use OpenEMR\Common\Csrf\CsrfUtils;
 use OpenEMR\Common\Database\QueryUtils;
 use OpenEMR\Common\Logging\SystemLogger;
 use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -32,7 +33,7 @@ class FaxListControllerTest extends TestCase
     private GlobalConfig $config;
     private FaxService&MockObject $faxService;
     private Environment $twig;
-    private SessionInterface&MockObject $session;
+    private SessionInterface&Stub $session;
     private FaxListController $controller;
 
     protected function setUp(): void
@@ -67,7 +68,7 @@ class FaxListControllerTest extends TestCase
 
         $this->config = new GlobalConfig($mockGlobals);
         $this->faxService = $this->createMock(FaxService::class);
-        $this->session = $this->createMock(SessionInterface::class);
+        $this->session = $this->createStub(SessionInterface::class);
 
         // Create a simple Twig environment for testing
         $loader = new ArrayLoader([
@@ -231,6 +232,42 @@ class FaxListControllerTest extends TestCase
 
         $this->assertInstanceOf(Response::class, $response);
         $this->assertEquals(200, $response->getStatusCode());
+    }
+
+    public function testShowFaxListRefreshesOutboundStatus(): void
+    {
+        $this->faxService->expects($this->once())
+            ->method('reconcileOutboundFaxes')
+            ->willReturn(1);
+
+        QueryUtils::setMockResult(
+            "SELECT * FROM oce_sinch_faxes WHERE read_status != 'archived' ORDER BY created_at DESC LIMIT 50",
+            [],
+            []
+        );
+
+        $response = $this->controller->dispatch('list');
+
+        $this->assertEquals(200, $response->getStatusCode());
+    }
+
+    public function testShowFaxListWithOutboundReconciliationError(): void
+    {
+        $this->faxService->expects($this->once())
+            ->method('reconcileOutboundFaxes')
+            ->willThrowException(new \RuntimeException('API error'));
+
+        QueryUtils::setMockResult(
+            "SELECT * FROM oce_sinch_faxes WHERE read_status != 'archived' ORDER BY created_at DESC LIMIT 50",
+            [],
+            []
+        );
+
+        $response = $this->controller->dispatch('list');
+
+        $this->assertEquals(200, $response->getStatusCode());
+        $errors = array_filter(SystemLogger::getLogs(), fn(array $log): bool => $log['level'] === 'error');
+        $this->assertSame(['Outbound fax reconciliation failed'], array_column(array_values($errors), 'message'));
     }
 
     public function testHandleSendFaxWithoutPost(): void

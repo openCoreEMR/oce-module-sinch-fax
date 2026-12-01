@@ -133,6 +133,8 @@ task webhook:test:failed
 
 On each fax list page load, the module queries the Sinch API to detect any faxes that may have been missed due to webhook delivery failures. Missed faxes appear with an error message indicating the document was not received.
 
+The same page load refreshes outbound faxes that are still `QUEUED` or `IN_PROGRESS` from the Sinch API. This is how outbound faxes reach `COMPLETED` or `FAILURE`: Sinch sends FAX_COMPLETED only to a per-fax `callbackUrl`, which the module does not set.
+
 ### 5. Database Verification
 
 ```bash
@@ -152,15 +154,15 @@ task db:query -- "SELECT * FROM oce_sinch_faxes ORDER BY created_at DESC LIMIT 1
 
 1. [ ] Send fax via UI
 2. [ ] Verify fax record created
-3. [ ] Receive FAX_COMPLETED webhook
+3. [ ] Reload the fax list after Sinch finishes
 4. [ ] Verify status updated to COMPLETED
 5. [ ] Check fax appears in history
 
 ### Scenario 2: Failed Outbound Fax
 
 1. [ ] Send fax to invalid number
-2. [ ] Receive FAX_COMPLETED with FAILURE status
-3. [ ] Verify error recorded
+2. [ ] After Sinch reports Failure, reload the fax list
+3. [ ] Verify status is FAILURE and the error is recorded
 4. [ ] Check retry behavior (if configured)
 
 ### Scenario 3: Inbound Fax (HIPAA Mode)

@@ -6,7 +6,7 @@ This document describes how to test Sinch Fax webhooks locally during developmen
 
 Sinch sends webhooks to notify of fax events:
 - **INCOMING_FAX** - When a fax is received
-- **FAX_COMPLETED** - When an outbound fax completes (success or failure)
+- **FAX_COMPLETED** - When an outbound fax completes (success or failure), but only to a `callbackUrl` set on that fax. The module does not set one, so outbound status comes from reconciliation instead (see below). The handler stays for payloads sent by `task webhook:test:completed` and `task webhook:test:failed`.
 
 **CRITICAL (HIPAA Mode):** In HIPAA mode, fax documents are ONLY available during webhook delivery. They cannot be retrieved later via API. This makes webhook handling essential for inbound faxes.
 
@@ -18,6 +18,7 @@ If webhooks fail to deliver (network issues, server downtime, etc.), the module 
 - Any faxes not already in the local database are created with an error message
 - These "reconciled" faxes appear with: *"Fax acknowledged, but document was not received by OpenEMR. Contact sender to re-send."*
 - The last sync time is tracked to avoid re-processing
+- It also looks up the newest 10 outbound faxes still `QUEUED` or `IN_PROGRESS` and records their current Sinch status, error code, and error message, so a sent fax moves to `COMPLETED` or `FAILURE`
 
 **Note:** In HIPAA mode, reconciled faxes cannot retrieve the document content—only metadata is available. The sender must re-send the fax.
 
