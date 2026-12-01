@@ -670,6 +670,25 @@ class FaxServiceTest extends TestCase
         $this->assertSame(['first', 'second'], $this->checkedFaxIds());
     }
 
+    public function testReconcileOutboundFaxesSkipsLookupTooShortToRun(): void
+    {
+        // Batch start, then 0.0004 seconds left before the only lookup
+        $times = [100.0, 107.9996];
+        $now = function () use (&$times): float {
+            return array_shift($times) ?? 999.0;
+        };
+
+        $client = $this->createMock(SinchFaxClient::class);
+        $client->expects($this->never())->method('getFax');
+
+        QueryUtils::setMockResult(self::PENDING_OUTBOUND_SQL, [10], [
+            ['sinch_fax_id' => 'late', 'status' => 'IN_PROGRESS'],
+        ]);
+        $service = new FaxService($this->config, $client, $now);
+
+        $this->assertSame(0, $service->reconcileOutboundFaxes());
+    }
+
     public function testReconcileOutboundFaxesIgnoresIncompleteRows(): void
     {
         $client = $this->createMock(SinchFaxClient::class);

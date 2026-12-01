@@ -37,6 +37,12 @@ class FaxService
     /** Total time one fax list load may spend on outbound lookups */
     private const float OUTBOUND_RECONCILE_BUDGET_SECONDS = 8.0;
 
+    /**
+     * Shortest lookup worth starting. Guzzle passes timeouts to cURL in whole
+     * milliseconds, and a timeout that rounds to 0 means none at all.
+     */
+    private const float OUTBOUND_MIN_LOOKUP_SECONDS = 0.5;
+
     /** @var \Closure(): float Current time in seconds */
     private readonly \Closure $now;
 
@@ -378,7 +384,7 @@ class FaxService
             }
 
             $remaining = $deadline - ($this->now)();
-            if ($remaining <= 0) {
+            if ($remaining < self::OUTBOUND_MIN_LOOKUP_SECONDS) {
                 break;
             }
 
