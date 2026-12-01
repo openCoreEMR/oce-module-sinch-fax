@@ -33,6 +33,8 @@ class QueryUtils
      */
     private static array $mockResultQueue = [];
 
+    private static int|false $affectedRows = 1;
+
     /**
      * @param string $sql
      * @param array<mixed> $binds
@@ -92,6 +94,21 @@ class QueryUtils
     }
 
     /**
+     * Matches the real signature, which has no native return type
+     *
+     * @return int|false
+     */
+    public static function affectedRows()
+    {
+        return self::$affectedRows;
+    }
+
+    public static function setAffectedRows(int|false $rows): void
+    {
+        self::$affectedRows = $rows;
+    }
+
+    /**
      * @return array<int, array{sql: string, binds: array<mixed>}>
      */
     public static function getQueries(): array
@@ -119,6 +136,7 @@ class QueryUtils
     {
         self::$mockResults = [];
         self::$mockResultQueue = [];
+        self::$affectedRows = 1;
     }
 
     /**

@@ -6,7 +6,7 @@ This document describes how to test Sinch Fax webhooks locally during developmen
 
 Sinch sends webhooks to notify of fax events:
 - **INCOMING_FAX** - When a fax is received
-- **FAX_COMPLETED** - When an outbound fax completes (success or failure)
+- **FAX_COMPLETED** - When an outbound fax completes (success or failure). Sinch sends it to the `callbackUrl` set on the fax. Its send-fax reference also mentions a fallback to a `callbackUrl` on the Fax Service, but the Service schema has no such field. The module sets no per-fax URL, and in practice no FAX_COMPLETED arrived for outbound faxes ([#103](https://github.com/openCoreEMR/oce-module-sinch-fax/issues/103)), so outbound status comes from reconciliation (see below). The handler still processes one if it arrives, and `task webhook:test:completed` and `task webhook:test:failed` exercise it.
 
 **CRITICAL (HIPAA Mode):** In HIPAA mode, fax documents are ONLY available during webhook delivery. They cannot be retrieved later via API. This makes webhook handling essential for inbound faxes.
 
@@ -18,6 +18,7 @@ If webhooks fail to deliver (network issues, server downtime, etc.), the module 
 - Any faxes not already in the local database are created with an error message
 - These "reconciled" faxes appear with: *"Fax acknowledged, but document was not received by OpenEMR. Contact sender to re-send."*
 - The last sync time is tracked to avoid re-processing
+- It also looks up to 10 outbound faxes still `QUEUED` or `IN_PROGRESS`, least recently checked first, and records their current Sinch status, error code, and error message, so a sent fax moves to `COMPLETED` or `FAILURE`. Each lookup times out after 5 seconds, a batch spends at most 8 seconds in total, and the first failed lookup ends that page load's batch
 
 **Note:** In HIPAA mode, reconciled faxes cannot retrieve the document content—only metadata is available. The sender must re-send the fax.
 

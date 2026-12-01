@@ -25,9 +25,37 @@ class FaxService
     private readonly SinchFaxClient $client;
     private readonly SystemLogger $logger;
 
-    public function __construct(private readonly GlobalConfig $config = new GlobalConfig())
-    {
-        $this->client = new SinchFaxClient($this->config);
+    /**
+     * Upper bound on Sinch API lookups per fax list load, so a backlog of
+     * pending faxes cannot stall the page.
+     */
+    private const int OUTBOUND_RECONCILE_LIMIT = 10;
+
+    /** A status lookup is small; a slow one means Sinch is struggling. */
+    private const float OUTBOUND_LOOKUP_TIMEOUT_SECONDS = 5.0;
+
+    /** Total time one fax list load may spend on outbound lookups */
+    private const float OUTBOUND_RECONCILE_BUDGET_SECONDS = 8.0;
+
+    /**
+     * Shortest lookup worth starting. Guzzle passes timeouts to cURL in whole
+     * milliseconds, and a timeout that rounds to 0 means none at all.
+     */
+    private const float OUTBOUND_MIN_LOOKUP_SECONDS = 0.5;
+
+    /** @var \Closure(): float Current time in seconds */
+    private readonly \Closure $now;
+
+    /**
+     * @param ?\Closure(): float $now Time source for the reconcile budget; tests pass a fake
+     */
+    public function __construct(
+        private readonly GlobalConfig $config = new GlobalConfig(),
+        ?SinchFaxClient $client = null,
+        ?\Closure $now = null,
+    ) {
+        $this->client = $client ?? new SinchFaxClient($this->config);
+        $this->now = $now ?? static fn(): float => microtime(true);
         $this->logger = new SystemLogger();
     }
 
@@ -326,6 +354,82 @@ class FaxService
     }
 
     /**
+     * Refresh pending outbound faxes from the Sinch API
+     *
+     * The module sets no per-fax callbackUrl, and no FAX_COMPLETED arrived for
+     * outbound faxes in practice (#103), so they would otherwise stay QUEUED or
+     * IN_PROGRESS forever. Faxes checked least recently go first. The batch
+     * stops at the first failed lookup or when its time budget runs out, so a
+     * slow Sinch cannot stall the page.
+     *
+     * @return int Number of faxes whose status changed
+     */
+    public function reconcileOutboundFaxes(): int
+    {
+        $sql = <<<'SQL'
+            SELECT sinch_fax_id, status FROM oce_sinch_faxes
+            WHERE direction = 'OUTBOUND' AND status IN ('QUEUED', 'IN_PROGRESS')
+            ORDER BY updated_at ASC, id ASC
+            LIMIT ?
+            SQL;
+        $pending = QueryUtils::fetchRecords($sql, [self::OUTBOUND_RECONCILE_LIMIT]);
+        $deadline = ($this->now)() + self::OUTBOUND_RECONCILE_BUDGET_SECONDS;
+
+        $updated = 0;
+        foreach ($pending as $row) {
+            $faxId = $row['sinch_fax_id'] ?? null;
+            $storedStatus = $row['status'] ?? null;
+            if (!is_string($faxId) || $faxId === '' || !is_string($storedStatus)) {
+                continue;
+            }
+
+            $remaining = $deadline - ($this->now)();
+            if ($remaining < self::OUTBOUND_MIN_LOOKUP_SECONDS) {
+                break;
+            }
+
+            try {
+                $faxData = $this->client->getFax($faxId, min(self::OUTBOUND_LOOKUP_TIMEOUT_SECONDS, $remaining));
+            } catch (\Throwable $e) {
+                $this->markStatusChecked($faxId);
+                $this->logger->error('Failed to refresh outbound fax status; skipping the rest of this batch', [
+                    'sinchFaxId' => $faxId,
+                    'exception' => $e,
+                ]);
+                break;
+            }
+
+            $status = $faxData['status'] ?? null;
+            if (!is_string($status) || $status === '' || $status === $storedStatus) {
+                $this->markStatusChecked($faxId);
+                continue;
+            }
+
+            if (!$this->updateFaxStatus($faxId, $status, $faxData, $storedStatus)) {
+                continue;
+            }
+            $this->logger->info('Updated outbound fax status from Sinch', [
+                'sinchFaxId' => $faxId,
+                'status' => $status,
+            ]);
+            $updated++;
+        }
+
+        return $updated;
+    }
+
+    /**
+     * Move a fax to the back of the reconciliation queue
+     */
+    private function markStatusChecked(string $sinchFaxId): void
+    {
+        QueryUtils::sqlStatementThrowException(
+            'UPDATE oce_sinch_faxes SET updated_at = NOW() WHERE sinch_fax_id = ?',
+            [$sinchFaxId]
+        );
+    }
+
+    /**
      * Get the last sync time from the reconciliation table
      */
     private function getLastSyncTime(): ?\DateTimeImmutable
@@ -517,27 +621,7 @@ class FaxService
         $completedTime = $faxData['completedTime'] ?? null;
 
         if (is_array($existingFax)) {
-            // Update existing record with completion status
-            $updateSql = <<<'SQL'
-                UPDATE oce_sinch_faxes SET
-                    status = ?,
-                    num_pages = ?,
-                    error_code = ?,
-                    error_message = ?,
-                    sinch_completed_time = ?,
-                    updated_at = NOW()
-                WHERE id = ?
-                SQL;
-
-            QueryUtils::sqlStatementThrowException($updateSql, [
-                $status,
-                $numPages,
-                $errorCode,
-                $errorMessage,
-                $completedTime,
-                $existingFax['id'],
-            ]);
-
+            $this->updateFaxStatus($faxId, $status, $faxData);
             $this->logger->info("Updated fax {$faxId} status to {$status}");
         } else {
             // Create new record for this fax (outbound defaults to 'read')
@@ -568,6 +652,60 @@ class FaxService
                 $completedTime,
             ]);
         }
+    }
+
+    /**
+     * Record a fax's latest Sinch status and its completion details
+     *
+     * @param array<string, mixed> $faxData Fax object from Sinch (webhook or API)
+     * @param ?string $expectedStatus When set, write only if the row still has this status
+     * @return bool False when the guarded write found the status already changed
+     */
+    private function updateFaxStatus(
+        string $sinchFaxId,
+        string $status,
+        array $faxData,
+        ?string $expectedStatus = null,
+    ): bool {
+        $sql = <<<'SQL'
+            UPDATE oce_sinch_faxes SET
+                status = ?,
+                num_pages = COALESCE(?, num_pages),
+                error_code = ?,
+                error_message = ?,
+                sinch_completed_time = COALESCE(?, sinch_completed_time),
+                updated_at = NOW()
+            WHERE sinch_fax_id = ?
+            SQL;
+        $binds = [
+            $status,
+            $faxData['numberOfPages'] ?? null,
+            $faxData['errorCode'] ?? null,
+            $faxData['errorMessage'] ?? null,
+            $faxData['completedTime'] ?? null,
+            $sinchFaxId,
+        ];
+        if ($expectedStatus !== null) {
+            $sql .= ' AND status = ?';
+            $binds[] = $expectedStatus;
+        }
+
+        QueryUtils::sqlStatementThrowException($sql, $binds);
+
+        // Only a guarded write can miss; skip the row-count lookup otherwise
+        return $expectedStatus === null || $this->affectedRows() > 0;
+    }
+
+    /**
+     * @throws \RuntimeException when the driver cannot report affected rows
+     */
+    private function affectedRows(): int
+    {
+        $rows = QueryUtils::affectedRows();
+        if ($rows === false) {
+            throw new \RuntimeException('Could not read affected row count');
+        }
+        return $rows;
     }
 
     /**

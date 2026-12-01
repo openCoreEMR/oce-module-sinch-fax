@@ -110,18 +110,15 @@ openemr-cmd irp 1
 
 ### Phase 7: Test Outbound Fax
 
-Send a fax from OpenEMR to verify outbound functionality and FAX_COMPLETED webhook handling.
+Send a fax from OpenEMR to verify outbound functionality and status reconciliation.
 
-1. Ensure Tailscale funnel is running (for FAX_COMPLETED webhook)
+1. No tunnel is needed: outbound status comes from the Sinch API, not a webhook
 2. In OpenEMR, go to Modules > OpenCoreEMR Sinch Fax > Send Fax
 3. Enter destination number: **+19898989898** (Sinch test number)
 4. Attach a PDF document or enter content
 5. Click Send
-6. Monitor logs for FAX_COMPLETED webhook:
-   ```bash
-   task dev:logs | grep -i "fax_completed\|sinch"
-   ```
-7. Verify fax status updates in the fax list
+6. Wait for the fax to finish in the Sinch dashboard, then reload the fax list. Each load checks up to 10 pending faxes, least recently checked first, so reload again if the status hasn't changed; if it never changes, look for a failed lookup in the logs
+7. Verify fax status updates in the fax list (`COMPLETED`, or `FAILURE` with the error)
 
 ### Phase 8: Verify HIPAA Mode
 
@@ -220,7 +217,7 @@ task db:query -- "SELECT * FROM oce_sinch_reconciliation"
 ### Outbound Fax
 - [ ] Send fax from OpenEMR Send Fax tab
 - [ ] Use test number +19898989898
-- [ ] FAX_COMPLETED webhook received
+- [ ] Status refreshed from Sinch on fax list reload
 - [ ] Fax status updates in list
 - [ ] Fax visible in Sinch dashboard (metadata only in HIPAA mode)
 

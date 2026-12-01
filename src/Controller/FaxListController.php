@@ -127,6 +127,13 @@ class FaxListController
             $this->logger->error("Reconciliation failed: " . $e->getMessage());
         }
 
+        // Refresh outbound fax status; outbound faxes get no completion webhook (#103)
+        try {
+            $this->faxService->reconcileOutboundFaxes();
+        } catch (\Throwable $e) {
+            $this->logger->error('Outbound fax reconciliation failed', ['exception' => $e]);
+        }
+
         // Fetch configured fax numbers (informational only, failure doesn't block page)
         $faxNumbers = [];
         $faxNumbersError = null;

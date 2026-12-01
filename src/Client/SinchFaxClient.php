@@ -204,14 +204,17 @@ class SinchFaxClient
     /**
      * Get fax details
      *
+     * @param ?float $timeoutSeconds Overrides the client's 30-second timeout for this request
      * @return array<string, mixed>
      * @throws FaxApiException
      */
-    public function getFax(string $faxId): array
+    public function getFax(string $faxId, ?float $timeoutSeconds = null): array
     {
+        $options = $timeoutSeconds === null ? [] : ['timeout' => $timeoutSeconds];
         try {
             $response = $this->httpClient->get(
-                "/v3/projects/{$this->projectId}/faxes/{$faxId}"
+                "/v3/projects/{$this->projectId}/faxes/{$faxId}",
+                $options
             );
 
             $body = $response->getBody()->getContents();
