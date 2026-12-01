@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.9](https://github.com/openCoreEMR/oce-module-sinch-fax/compare/0.7.8...0.7.9) (2026-12-01)
+
+
+### Bug Fixes
+
+* cap fax list load time spent on outbound status lookups ([c6542a0](https://github.com/openCoreEMR/oce-module-sinch-fax/commit/c6542a016c7ff6b4969fb98031ac67f208b99023))
+* **deps:** bump the production group across 1 directory with 4 updates ([deb183f](https://github.com/openCoreEMR/oce-module-sinch-fax/commit/deb183ffa6746df80574a007614a12ffebda4464))
+* make outbound status reconciliation safe to run on every fax list load ([9e337e8](https://github.com/openCoreEMR/oce-module-sinch-fax/commit/9e337e8e2ae6f49efe6cb6f806de75662810eeab))
+* move outbound faxes to COMPLETED or FAILURE in the fax list ([9cc4857](https://github.com/openCoreEMR/oce-module-sinch-fax/commit/9cc4857320ddb17e3e0a961bf40d2c10ddd949f6))
+* stop outbound lookups when less than 0.5 seconds remain ([06e2ae9](https://github.com/openCoreEMR/oce-module-sinch-fax/commit/06e2ae9df48effd0dafb3bd0652c7062bb60efce))
+
 ## [0.7.8](https://github.com/openCoreEMR/oce-module-sinch-fax/compare/0.7.7...0.7.8) (2026-11-23)
 
 
