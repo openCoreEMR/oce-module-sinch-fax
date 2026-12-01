@@ -117,7 +117,7 @@ Send a fax from OpenEMR to verify outbound functionality and status reconciliati
 3. Enter destination number: **+19898989898** (Sinch test number)
 4. Attach a PDF document or enter content
 5. Click Send
-6. Wait for the fax to finish in the Sinch dashboard, then reload the fax list
+6. Wait for the fax to finish in the Sinch dashboard, then reload the fax list. Each load checks up to 10 pending faxes, least recently checked first, so reload again if the status hasn't changed; if it never changes, look for a failed lookup in the logs
 7. Verify fax status updates in the fax list (`COMPLETED`, or `FAILURE` with the error)
 
 ### Phase 8: Verify HIPAA Mode

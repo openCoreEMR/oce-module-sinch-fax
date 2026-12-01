@@ -34,11 +34,22 @@ class FaxService
     /** A status lookup is small; a slow one means Sinch is struggling. */
     private const float OUTBOUND_LOOKUP_TIMEOUT_SECONDS = 5.0;
 
+    /** Total time one fax list load may spend on outbound lookups */
+    private const float OUTBOUND_RECONCILE_BUDGET_SECONDS = 8.0;
+
+    /** @var \Closure(): float Current time in seconds */
+    private readonly \Closure $now;
+
+    /**
+     * @param ?\Closure(): float $now Time source for the reconcile budget; tests pass a fake
+     */
     public function __construct(
         private readonly GlobalConfig $config = new GlobalConfig(),
         ?SinchFaxClient $client = null,
+        ?\Closure $now = null,
     ) {
         $this->client = $client ?? new SinchFaxClient($this->config);
+        $this->now = $now ?? static fn(): float => microtime(true);
         $this->logger = new SystemLogger();
     }
 
@@ -341,8 +352,9 @@ class FaxService
      *
      * Sinch sends FAX_COMPLETED only to a per-fax callbackUrl, which this
      * module does not set, so outbound faxes would otherwise stay QUEUED or
-     * IN_PROGRESS forever. Faxes checked least recently go first, and the
-     * batch stops at the first failed lookup so an outage cannot stall the page.
+     * IN_PROGRESS forever. Faxes checked least recently go first. The batch
+     * stops at the first failed lookup or when its time budget runs out, so a
+     * slow Sinch cannot stall the page.
      *
      * @return int Number of faxes whose status changed
      */
@@ -355,6 +367,7 @@ class FaxService
             LIMIT ?
             SQL;
         $pending = QueryUtils::fetchRecords($sql, [self::OUTBOUND_RECONCILE_LIMIT]);
+        $deadline = ($this->now)() + self::OUTBOUND_RECONCILE_BUDGET_SECONDS;
 
         $updated = 0;
         foreach ($pending as $row) {
@@ -364,8 +377,13 @@ class FaxService
                 continue;
             }
 
+            $remaining = $deadline - ($this->now)();
+            if ($remaining <= 0) {
+                break;
+            }
+
             try {
-                $faxData = $this->client->getFax($faxId, self::OUTBOUND_LOOKUP_TIMEOUT_SECONDS);
+                $faxData = $this->client->getFax($faxId, min(self::OUTBOUND_LOOKUP_TIMEOUT_SECONDS, $remaining));
             } catch (\Throwable $e) {
                 $this->markStatusChecked($faxId);
                 $this->logger->error('Failed to refresh outbound fax status; skipping the rest of this batch', [

@@ -639,6 +639,37 @@ class FaxServiceTest extends TestCase
         $this->assertSame('gone-fax', array_values($errors)[0]['context']['sinchFaxId']);
     }
 
+    public function testReconcileOutboundFaxesStopsWhenTimeBudgetRunsOut(): void
+    {
+        // Seconds read at: batch start, then before each of three lookups
+        $times = [100.0, 100.0, 106.0, 109.0];
+        $now = function () use (&$times): float {
+            return array_shift($times) ?? 999.0;
+        };
+
+        $timeouts = [];
+        $client = $this->createMock(SinchFaxClient::class);
+        $client->expects($this->exactly(2))
+            ->method('getFax')
+            ->willReturnCallback(function (string $faxId, ?float $timeout) use (&$timeouts): array {
+                $timeouts[$faxId] = $timeout;
+                return ['id' => $faxId, 'status' => 'IN_PROGRESS'];
+            });
+
+        QueryUtils::setMockResult(self::PENDING_OUTBOUND_SQL, [10], [
+            ['sinch_fax_id' => 'first', 'status' => 'IN_PROGRESS'],
+            ['sinch_fax_id' => 'second', 'status' => 'IN_PROGRESS'],
+            ['sinch_fax_id' => 'third', 'status' => 'IN_PROGRESS'],
+        ]);
+        $service = new FaxService($this->config, $client, $now);
+
+        $this->assertSame(0, $service->reconcileOutboundFaxes());
+
+        // The second lookup gets only the 2 seconds left of the 8-second budget
+        $this->assertSame(['first' => 5.0, 'second' => 2.0], $timeouts);
+        $this->assertSame(['first', 'second'], $this->checkedFaxIds());
+    }
+
     public function testReconcileOutboundFaxesIgnoresIncompleteRows(): void
     {
         $client = $this->createMock(SinchFaxClient::class);
