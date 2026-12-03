@@ -88,4 +88,4 @@
 
     // Fallback if the default version is malformed
     return ['1', '0', '0', '', 1];
-})('0.7.9'); // x-release-please-version
+})('0.7.10'); // x-release-please-version

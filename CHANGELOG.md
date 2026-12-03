@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.10](https://github.com/openCoreEMR/oce-module-sinch-fax/compare/0.7.9...0.7.10) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** bump guzzlehttp/guzzle ([ad33efb](https://github.com/openCoreEMR/oce-module-sinch-fax/commit/ad33efb790c033cd856280b2013d0ebe624c2b06))
+* **deps:** bump the production group with 2 updates ([95abcf5](https://github.com/openCoreEMR/oce-module-sinch-fax/commit/95abcf5d1c9a47a824612f0583997562d6bbfa54))
+
 ## [0.7.9](https://github.com/openCoreEMR/oce-module-sinch-fax/compare/0.7.8...0.7.9) (2026-12-01)
 
 
