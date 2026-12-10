@@ -13,6 +13,6 @@ on:
 
 jobs:
   hadolint:
-    uses: openCoreEMR/github-workflows-public/.github/workflows/hadolint.yml@1.5.0
+    uses: openCoreEMR/github-workflows-public/.github/workflows/hadolint.yml@1.6.0
     permissions:
       contents: read
