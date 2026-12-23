@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.14](https://github.com/openCoreEMR/oce-module-sinch-fax/compare/0.7.13...0.7.14) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump twig/twig from 3.31.1 to 3.32.1 in the production group ([5f44f66](https://github.com/openCoreEMR/oce-module-sinch-fax/commit/5f44f66e42b4ff3858127c221ae55bf4bc6cf527))
+
 ## [0.7.13](https://github.com/openCoreEMR/oce-module-sinch-fax/compare/0.7.12...0.7.13) (2026-12-17)
 
 
